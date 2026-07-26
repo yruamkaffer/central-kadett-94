@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 import test from "node:test";
 
 test("mantém a identidade, o cache local e a sincronização", async () => {
@@ -22,14 +22,25 @@ test("mantém a identidade, o cache local e a sincronização", async () => {
   assert.match(storage, /indexedDB\.open/);
   assert.match(storage, /fuelType: "Gasolina"/);
   assert.match(storage, /currentMileage: 528574/);
-  assert.match(storage, /Fumaça branca\/azulada/);
+  assert.match(storage, /Fumaça azulada/);
   assert.match(storage, /GM Argenta/);
   assert.match(storage, /library:/);
   assert.match(storage, /timeline:/);
+  assert.match(storage, /Marco 1/);
+  assert.match(storage, /Bateria Zetta 60 Ah/);
+  assert.match(storage, /R\$ 1\.339,81/);
+  assert.match(storage, /svc-compras-pos-marco1/);
+  assert.match(storage, /media:/);
+  assert.match(storage, /\/marco-1\/etiqueta-oleo-gm\.jpeg/);
+  assert.match(storage, /SAE 15W-40/);
+  assert.match(storage, /Peso bruto total 1\.515 kg/);
+  assert.doesNotMatch(storage, /nota-documento-pecas\.jpeg/);
 
   assert.match(cloud, /userAppState/);
   assert.match(cloud, /normalizeState/);
   assert.match(cloud, /hasUserData\(data\.data\)/);
+  assert.match(cloud, /mergeSeededById/);
+  assert.match(cloud, /emptyState\.media/);
 });
 
 test("está preparado para Vercel e Firebase", async () => {
@@ -63,6 +74,9 @@ test("usa visual verde neon e silhueta personalizada do Kadett", async () => {
   assert.match(css, /kadett-outline\.svg/);
   assert.match(css, /color:#eef4ef/);
   assert.match(page, /KADETT GLS \/\/ CONTORNO OEM/);
+  assert.match(page, /import Image from "next\/image"/);
+  assert.match(page, /Fotos e evidências/);
+  assert.match(css, /media-grid/);
   assert.match(svg, /Contorno vetorial de Chevrolet Kadett/);
   assert.match(favicon, /kadett-outline\.svg/);
   assert.match(favicon, /#39ff14/);
@@ -71,4 +85,21 @@ test("usa visual verde neon e silhueta personalizada do Kadett", async () => {
   assert.doesNotMatch(page, /car-body/);
   assert.doesNotMatch(css, /#f16a2d/);
   assert.doesNotMatch(favicon, /#2E9EFF/);
+});
+
+test("publica o acervo visual seguro do Marco 1", async () => {
+  const mediaFiles = [
+    "../public/marco-1/roda-original-gm.jpeg",
+    "../public/marco-1/kadett-noite-frontal.jpeg",
+    "../public/marco-1/kadett-garagem-frente.jpeg",
+    "../public/marco-1/bateria-zetta-60ah.jpeg",
+    "../public/marco-1/plaqueta-pesos.jpeg",
+    "../public/marco-1/plaqueta-arrefecimento.jpeg",
+    "../public/marco-1/etiqueta-oleo-gm.jpeg",
+  ];
+
+  const sizes = await Promise.all(mediaFiles.map((file) => stat(new URL(file, import.meta.url))));
+  for (const size of sizes) {
+    assert.ok(size.size > 1000);
+  }
 });

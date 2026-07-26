@@ -36,6 +36,15 @@ export function hasUserData(state: AppState) {
     || state.settings.demoMode;
 }
 
+function mergeSeededById<T extends { id: string }>(seeded: T[], current: T[] | undefined): T[] {
+  const currentItems = current ?? [];
+  const currentIds = new Set(currentItems.map((item) => item.id));
+  return [
+    ...currentItems,
+    ...seeded.filter((item) => !currentIds.has(item.id)),
+  ];
+}
+
 function normalizeState(state: AppState): AppState {
   return {
     ...state,
@@ -43,8 +52,14 @@ function normalizeState(state: AppState): AppState {
       ...emptyState.vehicle,
       ...state.vehicle,
     },
-    library: state.library ?? [],
-    timeline: state.timeline ?? [],
+    issues: mergeSeededById(emptyState.issues, state.issues),
+    services: mergeSeededById(emptyState.services, state.services),
+    components: mergeSeededById(emptyState.components, state.components),
+    quotes: state.quotes ?? [],
+    fuel: state.fuel ?? [],
+    library: mergeSeededById(emptyState.library, state.library),
+    timeline: mergeSeededById(emptyState.timeline, state.timeline),
+    media: mergeSeededById(emptyState.media, state.media),
   };
 }
 
@@ -64,11 +79,16 @@ export async function loadOrCreateCloudState(
         return { state: emptyState, updatedAt: saved, migratedLocalData: true };
       }
       const cloudState = normalizeState(data.data);
+      const changed = JSON.stringify(cloudState) !== JSON.stringify(data.data);
+      if (changed) {
+        const saved = await saveCloudState(db, userId, cloudState);
+        return { state: cloudState, updatedAt: saved, migratedLocalData: true };
+      }
       return { state: cloudState, updatedAt: data.updatedAt, migratedLocalData: false };
     }
   }
 
-  const initialState = hasUserData(localState) ? localState : emptyState;
+  const initialState = hasUserData(localState) ? normalizeState(localState) : emptyState;
   const saved = await saveCloudState(db, userId, initialState);
   return { state: initialState, updatedAt: saved, migratedLocalData: hasUserData(localState) };
 }
