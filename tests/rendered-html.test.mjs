@@ -140,3 +140,23 @@ test("consolida o Marco 2 preservando registros e evitando despesas duplicadas",
   assert.equal(oil.expectedLifeMonths, 6);
   assert.match(oil.intervalSource, /28\/05\/2027/);
 });
+test("aplica a revisão às garagens já migradas preservando os lançamentos", () => {
+  const previous = {
+    ...emptyState,
+    timeline: emptyState.timeline.filter(({ id }) => id !== "hist-marco-2-revisao"),
+    library: emptyState.library.filter(({ id }) => id !== "lib-marco-2-revisao"),
+    issues: [
+      ...emptyState.issues,
+      { id: "custom-id", title: "Marcha lenta com falha intermitente", description: "Nota do proprietário", status: "Aberta" },
+    ],
+  };
+  const revised = applyMarco2(previous);
+  const idle = revised.issues.find(({ id }) => id === "custom-id");
+  assert.equal(idle.status, "Resolvida");
+  assert.match(idle.description, /Nota do proprietário/);
+  assert.equal(revised.issues.find(({ id }) => id === "diag-marco2-injecao-carga").status, "Aberta");
+  assert.equal(revised.components.find(({ id }) => id === "part-velas").manufacturer, "Bosch");
+  assert.equal(revised.components.find(({ id }) => id === "part-placa-iluminacao").condition, "Instalada com falha");
+  assert.equal(revised.services, previous.services);
+  assert.equal(applyMarco2(revised), revised);
+});
