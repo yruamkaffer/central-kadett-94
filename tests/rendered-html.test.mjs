@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile, stat } from "node:fs/promises";
 import test from "node:test";
+import { applyMarco2, emptyState, marco1State } from "../src/storage/local-db.ts";
 
 test("mantém a identidade, o cache local e a sincronização", async () => {
   const [page, layout, storage, cloud] = await Promise.all([
@@ -21,7 +22,7 @@ test("mantém a identidade, o cache local e a sincronização", async () => {
 
   assert.match(storage, /indexedDB\.open/);
   assert.match(storage, /fuelType: "Gasolina"/);
-  assert.match(storage, /currentMileage: 528574/);
+  assert.match(storage, /currentMileage: 539000/);
   assert.match(storage, /Fumaça azulada/);
   assert.match(storage, /GM Argenta/);
   assert.match(storage, /library:/);
@@ -38,9 +39,9 @@ test("mantém a identidade, o cache local e a sincronização", async () => {
 
   assert.match(cloud, /userAppState/);
   assert.match(cloud, /normalizeState/);
-  assert.match(cloud, /hasUserData\(data\.data\)/);
+  assert.match(cloud, /runTransaction/);
   assert.match(cloud, /mergeSeededById/);
-  assert.match(cloud, /emptyState\.media/);
+  assert.match(cloud, /marco1State\.media/);
 });
 
 test("está preparado para Vercel e Firebase", async () => {
@@ -61,7 +62,7 @@ test("está preparado para Vercel e Firebase", async () => {
   assert.match(rules, /userAppState/);
 });
 
-test("usa visual verde neon e silhueta personalizada do Kadett", async () => {
+test("usa destaques vermelhos e silhueta personalizada do Kadett", async () => {
   const [page, css, svg, favicon, appIcon] = await Promise.all([
     readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
     readFile(new URL("../app/globals.css", import.meta.url), "utf8"),
@@ -70,7 +71,7 @@ test("usa visual verde neon e silhueta personalizada do Kadett", async () => {
     readFile(new URL("../app/icon.svg", import.meta.url), "utf8"),
   ]);
 
-  assert.match(css, /--orange:#39ff14/);
+  assert.match(css, /--accent:#ff4d5e/);
   assert.match(css, /kadett-outline\.svg/);
   assert.match(css, /color:#eef4ef/);
   assert.match(page, /KADETT GLS \/\/ CONTORNO OEM/);
@@ -79,9 +80,11 @@ test("usa visual verde neon e silhueta personalizada do Kadett", async () => {
   assert.match(css, /media-grid/);
   assert.match(svg, /Contorno vetorial de Chevrolet Kadett/);
   assert.match(favicon, /kadett-outline\.svg/);
-  assert.match(favicon, /#39ff14/);
+  assert.match(favicon, /#ff4d5e/);
   assert.match(favicon, /K94/);
   assert.match(appIcon, /Central Kadett 94/);
+  assert.match(appIcon, /#ff4d5e/);
+  assert.doesNotMatch(css + favicon + appIcon, /#39ff14|#b7ff32|#7dff66/i);
   assert.doesNotMatch(page, /car-body/);
   assert.doesNotMatch(css, /#f16a2d/);
   assert.doesNotMatch(favicon, /#2E9EFF/);
@@ -102,4 +105,38 @@ test("publica o acervo visual seguro do Marco 1", async () => {
   for (const size of sizes) {
     assert.ok(size.size > 1000);
   }
+});
+
+test("consolida o Marco 2 preservando registros e evitando despesas duplicadas", () => {
+  const manualOil = {
+    ...marco1State.services[0], id: "manual-oil", date: "2026-11-28",
+    description: "Óleo ACDelco", total: 150.02,
+  };
+  const manualSensor = {
+    ...marco1State.services[0], id: "manual-sensor", date: "2026-11-29",
+    description: "Sensor de temperatura do painel", total: 42.06,
+  };
+  const previous = {
+    ...marco1State,
+    vehicle: { ...marco1State.vehicle, currentMileage: 540000, mileageUpdatedAt: "2026-12-01" },
+    services: [...marco1State.services, manualOil, manualSensor],
+  };
+
+  const updated = applyMarco2(previous);
+  assert.equal(updated.vehicle, previous.vehicle);
+  assert.ok(updated.services.includes(manualOil));
+  assert.ok(updated.services.includes(manualSensor));
+  assert.equal(updated.services.find(({ id }) => id === "svc-marco2-oleo-filtro").total, 27);
+  assert.equal(updated.services.some(({ id }) => id === "svc-marco2-sensor-painel"), false);
+  assert.equal(updated.services.reduce((cents, item) => cents + Math.round(item.total * 100), 0), 166305);
+  assert.equal(updated.issues.find(({ id }) => id === "diag-marcador-temperatura").status, "Resolvida");
+  assert.equal(updated.issues.find(({ id }) => id === "diag-arrefecimento").status, "Aberta");
+  assert.equal(applyMarco2(updated), updated);
+  assert.equal(emptyState.vehicle.currentMileage, 539000);
+
+  const oil = emptyState.components.find(({ id }) => id === "part-marco2-oleo-motor");
+  assert.equal(oil.installedAtMileage + oil.expectedLifeKm, 546000);
+  assert.equal(oil.installedAt, "2026-11-28");
+  assert.equal(oil.expectedLifeMonths, 6);
+  assert.match(oil.intervalSource, /28\/05\/2027/);
 });
