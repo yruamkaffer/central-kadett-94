@@ -154,7 +154,7 @@ function normalizeText(text: string) {
   return text.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
 }
 
-export function applyMarco2(state: AppState): AppState {
+function applyInitialMarco2(state: AppState): AppState {
   if (state.timeline?.some(({ id }) => id === "hist-marco-2")) return state;
 
   const includesExpense = (amount: number, match: RegExp) => state.services.some(
@@ -214,6 +214,74 @@ export function applyMarco2(state: AppState): AppState {
     ],
     timeline: [...(state.timeline ?? []),
       { id: "hist-marco-2", date: marco2Date, title: "Marco 2 — manutenção e diagnóstico", description: "539.000 km. Óleo e filtro substituídos em 28/11/2026; próxima troca aos 546.000 km ou 28/05/2027. Ventoinha e marcador de temperatura recuperados; mangueira do respiro substituída. Fumaça melhorou e marcha lenta voltou a falhar. Veja as pendências para os diagnósticos em aberto." },
+    ],
+  };
+}
+
+const revisionId = "hist-marco-2-revisao";
+
+export function applyMarco2(previous: AppState): AppState {
+  const state = applyInitialMarco2(previous);
+  if (state.timeline.some(({ id }) => id === revisionId)) return state;
+
+  const issueUpdates = [
+    { id: "diag-marcha-lenta", title: /marcha lenta com falha/, status: "Resolvida", note: "Marcha lenta voltou a ficar estável, sem falhas percebidas. A falha de injeção sob carga elétrica segue em investigação separada." },
+    { id: "diag-marcador-combustivel", title: /marcador de combustivel/, status: "Resolvida", note: "O marcador aparentemente voltou a indicar corretamente. Acompanhar." },
+    { id: "diag-ruido-metalico", title: /ruido metalico|estalo.*aceleracao/, status: "Resolvida", note: "Ruído deixou de ser ouvido recentemente. Acompanhar se o sintoma voltar." },
+    { id: "diag-bujao-carter", title: /bujao do carter/, status: "Resolvida", note: "O posto avaliou o bujão como adequado e substituiu o anel de vedação na troca de óleo. Comprar peça de reserva é opcional." },
+    { id: "diag-acabamento-interno", title: /acabamento interno e painel/, status: undefined, note: "Interior higienizado e capa de volante instalada. Frisos laterais completos, presilhas instaladas, tapetes e borrachas dos pedais substituídos. Ainda faltam remover a crosta dos plásticos e avaliar os forros das portas." },
+  ];
+  const issues = state.issues.map((issue) => {
+    const correction = issueUpdates.find((item) => item.id === issue.id || item.title.test(normalizeText(issue.title)));
+    if (!correction) return issue;
+    return { ...issue, status: correction.status ?? issue.status, description: `${issue.description} Marco 2 (revisão): ${correction.note}` };
+  });
+  const pending = [
+    ["diag-marco2-vedacoes", "Revisar vedações e fixações dos vidros", "Carroceria", "Média", "Vedações das janelas deterioradas e parafusos dos vidros traseiros corroídos."],
+    ["diag-marco2-pintura", "Recuperar a pintura da carroceria", "Carroceria", "Baixa", "Pintura geral em mau estado. Aerofólio original já pintado; piscas receberam tinta vitral e ficam para substituição futura."],
+    ["diag-marco2-cofre", "Limpar o cofre do motor", "Motor", "Baixa", "Cofre precisa de limpeza; avaliar limpeza cuidadosa dos conectores e componentes elétricos."],
+    ["diag-marco2-luz-teto", "Substituir a luz de teto do motorista", "Elétrica", "Média", "A peça atual está danificada e falta comprar a substituta."],
+    ["diag-marco2-luz-placa", "Diagnosticar a iluminação da placa", "Elétrica", "Média", "A luz de placa foi trocada e continua apagada. Investigar a alimentação e as conexões."],
+    ["diag-marco2-injecao-carga", "Diagnosticar a injeção sob carga elétrica", "Motor", "Alta", "Falha da injeção observada ao acionar o ventilador interno. Acompanhar separadamente da marcha lenta, que está estável."],
+  ] as const;
+  for (const [id, title, subsystem, priority, description] of pending) {
+    const duplicate = issues.some((item) => item.id === id
+      || normalizeText(item.title) === normalizeText(title)
+      || (id === "diag-marco2-injecao-carga" && /injecao.*(ventilador|carga)|(ventilador|carga).*injecao/.test(normalizeText(item.title))));
+    if (!duplicate) issues.push({ id, title, subsystem, priority, description, status: "Aberta", detectedAt: marco2Date });
+  }
+
+  const componentUpdates: Record<string, { condition: string; note: string; manufacturer?: string }> = {
+    "part-velas": { condition: "Instalada", manufacturer: "Bosch", note: "Velas novas instaladas." },
+    "part-cabos": { condition: "Instalada", manufacturer: "Bosch", note: "Cabos novos instalados." },
+    "part-tampa-distribuidor": { condition: "Instalada", note: "Tampa já substituída." },
+    "part-rotor": { condition: "Instalada", note: "Rotor já substituído." },
+    "part-filtro-ar": { condition: "Instalada", note: "Filtro de ar já substituído." },
+    "part-tinta-vitral": { condition: "Utilizada", note: "Aplicada nos piscas. Substituição dos piscas é uma melhoria futura." },
+    "part-placa-iluminacao": { condition: "Instalada com falha", note: "Luz trocada, ainda apagada." },
+    "part-tapetes": { condition: "Instalada", note: "Tapetes substituídos." },
+    "part-grampos-frisos": { condition: "Instalada", note: "Presilhas e grampos instalados." },
+    "part-friso-lateral": { condition: "Instalada", note: "Frisos laterais completos." },
+    "part-borrachas-pedais": { condition: "Instalada", note: "Borrachas dos pedais substituídas." },
+  };
+  const components = state.components.map((component) => {
+    const update = componentUpdates[component.id];
+    return update ? {
+      ...component, condition: update.condition,
+      manufacturer: update.manufacturer ?? component.manufacturer,
+      intervalSource: `${component.intervalSource} Marco 2 (revisão): ${update.note}`,
+    } : component;
+  });
+
+  return {
+    ...state,
+    issues,
+    components,
+    library: [...state.library,
+      { id: "lib-marco-2-revisao", category: "Marco", title: "Marco 2 — revisão do prontuário", content: "Marcha lenta estável. Marcador de combustível aparentemente regularizado e ruído sob aceleração não observado recentemente. Bujão avaliado no posto e anel trocado. Falha de injeção ao acionar o ventilador interno segue aberta. Interior higienizado, capa de volante instalada e aerofólio original pintado. Pendências de conservação: plásticos internos, forros das portas, vedações, fixações dos vidros, pintura, limpeza do cofre, luz de teto e iluminação da placa. As peças já contabilizadas permanecem nos lançamentos originais." },
+    ],
+    timeline: [...state.timeline,
+      { id: revisionId, date: marco2Date, title: "Marco 2 — correções e conservação", description: "Marcha lenta estabilizada; velas e cabos Bosch, tampa, rotor e filtro de ar instalados. Interior higienizado, capa no volante, aerofólio pintado, piscas retocados e anel do bujão substituído. Permanecem abertas a falha de injeção sob carga elétrica, a iluminação da placa e as pendências de conservação." },
     ],
   };
 }
