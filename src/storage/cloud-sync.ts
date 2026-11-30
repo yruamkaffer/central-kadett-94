@@ -1,5 +1,5 @@
-import { doc, getDoc, setDoc, type Firestore } from "firebase/firestore";
-import { emptyState, type AppState } from "./local-db";
+import { doc, runTransaction, setDoc, type Firestore } from "firebase/firestore";
+import { applyMarco2, emptyState, marco1State, type AppState } from "./local-db";
 
 type CloudRow = {
   data: unknown;
@@ -45,22 +45,22 @@ function mergeSeededById<T extends { id: string }>(seeded: T[], current: T[] | u
   ];
 }
 
-function normalizeState(state: AppState): AppState {
-  return {
+export function normalizeState(state: AppState): AppState {
+  return applyMarco2({
     ...state,
     vehicle: {
-      ...emptyState.vehicle,
       ...state.vehicle,
+      ...Object.fromEntries(Object.entries(marco1State.vehicle).filter(([key]) => !(key in state.vehicle))),
     },
-    issues: mergeSeededById(emptyState.issues, state.issues),
-    services: mergeSeededById(emptyState.services, state.services),
-    components: mergeSeededById(emptyState.components, state.components),
+    issues: mergeSeededById(marco1State.issues, state.issues),
+    services: mergeSeededById(marco1State.services, state.services),
+    components: mergeSeededById(marco1State.components, state.components),
     quotes: state.quotes ?? [],
     fuel: state.fuel ?? [],
-    library: mergeSeededById(emptyState.library, state.library),
-    timeline: mergeSeededById(emptyState.timeline, state.timeline),
-    media: mergeSeededById(emptyState.media, state.media),
-  };
+    library: mergeSeededById(marco1State.library, state.library),
+    timeline: mergeSeededById(marco1State.timeline, state.timeline),
+    media: mergeSeededById(marco1State.media, state.media),
+  });
 }
 
 export async function loadOrCreateCloudState(
@@ -69,28 +69,22 @@ export async function loadOrCreateCloudState(
   localState: AppState,
 ): Promise<CloudLoadResult> {
   const stateDoc = doc(db, "userAppState", userId);
-  const snapshot = await getDoc(stateDoc);
+  return runTransaction(db, async (transaction) => {
+    const snapshot = await transaction.get(stateDoc);
+    const row = snapshot.exists() ? snapshot.data() as CloudRow : undefined;
+    const existing = isAppState(row?.data) ? row.data : undefined;
+    const state = existing
+      ? normalizeState(existing)
+      : hasUserData(localState) ? normalizeState(localState) : emptyState;
 
-  if (snapshot.exists()) {
-    const data = snapshot.data() as CloudRow;
-    if (isAppState(data.data)) {
-      if (!hasUserData(data.data)) {
-        const saved = await saveCloudState(db, userId, emptyState);
-        return { state: emptyState, updatedAt: saved, migratedLocalData: true };
-      }
-      const cloudState = normalizeState(data.data);
-      const changed = JSON.stringify(cloudState) !== JSON.stringify(data.data);
-      if (changed) {
-        const saved = await saveCloudState(db, userId, cloudState);
-        return { state: cloudState, updatedAt: saved, migratedLocalData: true };
-      }
-      return { state: cloudState, updatedAt: data.updatedAt, migratedLocalData: false };
+    if (existing && row && JSON.stringify(state) === JSON.stringify(existing)) {
+      return { state: existing, updatedAt: row.updatedAt, migratedLocalData: false };
     }
-  }
 
-  const initialState = hasUserData(localState) ? normalizeState(localState) : emptyState;
-  const saved = await saveCloudState(db, userId, initialState);
-  return { state: initialState, updatedAt: saved, migratedLocalData: hasUserData(localState) };
+    const updatedAt = new Date().toISOString();
+    transaction.set(stateDoc, { data: state, schemaVersion: state.schemaVersion, updatedAt }, { merge: true });
+    return { state, updatedAt, migratedLocalData: !existing && hasUserData(localState) };
+  });
 }
 
 export async function saveCloudState(db: Firestore, userId: string, state: AppState) {

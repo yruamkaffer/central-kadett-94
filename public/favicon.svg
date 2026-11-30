@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title desc">
   <title id="title">Central Kadett 94</title>
-  <desc id="desc">Ícone escuro com contorno esquemático do Chevrolet Kadett em branco e detalhe verde neon.</desc>
+  <desc id="desc">Ícone escuro com contorno esquemático do Chevrolet Kadett em branco e detalhe vermelho.</desc>
   <defs>
     <linearGradient id="bg" x1="0" x2="1" y1="0" y2="1">
       <stop offset="0" stop-color="#141a16"/>
@@ -19,8 +19,8 @@
     </mask>
   </defs>
   <rect width="512" height="512" rx="96" fill="url(#bg)"/>
-  <rect x="26" y="26" width="460" height="460" rx="78" fill="none" stroke="#39ff14" stroke-width="10" opacity=".88"/>
-  <path d="M72 354h368" stroke="#39ff14" stroke-width="10" stroke-linecap="round" opacity=".78" filter="url(#neon)"/>
+  <rect x="26" y="26" width="460" height="460" rx="78" fill="none" stroke="#ff4d5e" stroke-width="10" opacity=".88"/>
+  <path d="M72 354h368" stroke="#ff4d5e" stroke-width="10" stroke-linecap="round" opacity=".78" filter="url(#neon)"/>
   <rect x="34" y="182" width="444" height="161" fill="#eef4ef" mask="url(#kadett-mask)" filter="url(#neon)"/>
-  <text x="256" y="123" text-anchor="middle" fill="#39ff14" font-family="Consolas, 'Cascadia Code', monospace" font-size="64" font-weight="800" letter-spacing="8">K94</text>
+  <text x="256" y="123" text-anchor="middle" fill="#ff4d5e" font-family="Consolas, 'Cascadia Code', monospace" font-size="64" font-weight="800" letter-spacing="8">K94</text>
 </svg>

@@ -36,6 +36,7 @@ export default function Home() {
   const importRef = useRef<HTMLInputElement>(null);
   const stateRef = useRef(state);
   const lastCloudUpdateRef = useRef("");
+  const lastSavedStateRef = useRef<AppState | null>(null);
   const saveQueueRef = useRef<Promise<void>>(Promise.resolve());
 
   useEffect(() => { loadState().then((saved) => { setState(saved); setReady(true); }); }, []);
@@ -47,6 +48,7 @@ export default function Home() {
       setUser(nextUser);
       if (!nextUser) {
         setCloudReady(false);
+        lastSavedStateRef.current = null;
         setState(emptyState);
       }
     });
@@ -61,11 +63,13 @@ export default function Home() {
       setNotice("Buscando seus dados na nuvem…");
     });
 
-    loadUserState(user.uid)
+    const cachedState = loadUserState(user.uid);
+    cachedState
       .then((userState) => loadOrCreateCloudState(firebase.db, user.uid, userState ?? stateRef.current))
       .then(async (result) => {
         if (!active) return;
         lastCloudUpdateRef.current = result.updatedAt;
+        lastSavedStateRef.current = result.state;
         stateRef.current = result.state;
         setState(result.state);
         await saveUserState(user.uid, result.state);
@@ -73,8 +77,10 @@ export default function Home() {
         setSyncStatus("synced");
         setNotice(result.migratedLocalData ? "Dados deste aparelho enviados pra nuvem" : "Tudo sincronizado na nuvem");
       })
-      .catch(() => {
+      .catch(async () => {
+        const cached = await cachedState;
         if (!active) return;
+        if (cached) setState(cached);
         setCloudReady(true);
         setSyncStatus("offline");
         setNotice("Sem conexão: salvando neste aparelho por enquanto");
@@ -84,9 +90,9 @@ export default function Home() {
   }, [ready, user, firebase]);
 
   useEffect(() => {
-    if (!ready || !user) return;
+    if (!ready || !user || !cloudReady) return;
     saveUserState(user.uid, state);
-    if (!firebase || !cloudReady) return;
+    if (!firebase || !lastSavedStateRef.current || state === lastSavedStateRef.current) return;
 
     const timer = window.setTimeout(() => {
       setSyncStatus("syncing");
@@ -96,6 +102,7 @@ export default function Home() {
           try {
             const updatedAt = await saveCloudState(firebase.db, user.uid, state);
             lastCloudUpdateRef.current = updatedAt;
+            lastSavedStateRef.current = state;
             setSyncStatus("synced");
             setNotice("Tudo sincronizado na nuvem");
           } catch {
@@ -116,6 +123,7 @@ export default function Home() {
         .then((result) => {
           if (result.updatedAt <= lastCloudUpdateRef.current) return;
           lastCloudUpdateRef.current = result.updatedAt;
+          lastSavedStateRef.current = result.state;
           stateRef.current = result.state;
           setState(result.state);
           setSyncStatus("synced");
@@ -309,7 +317,7 @@ function Cockpit({ state, openIssues, urgent, totalSpent, nextService, setView, 
     <section className="metric-grid">
       <button className="metric" onClick={() => setView("pendencias")}><span className="metric-icon amber">!</span><div><small>PENDÊNCIAS ABERTAS</small><strong>{openIssues.length.toString().padStart(2, "0")}</strong><p>{urgent.length ? `${urgent.length} pede atenção, hein` : "Tudo sussa por aqui"}</p></div><b>→</b></button>
       <button className="metric" onClick={() => setView("manutencao")}><span className="metric-icon cyan">⌁</span><div><small>PRÓXIMA MANUTENÇÃO</small><strong>{nextService?.next?.remainingKm != null ? `${nextService.next.remainingKm.toLocaleString("pt-BR")} km` : "Desconhecida"}</strong><p>{nextService ? nextService.name : "Cadastre um intervalo confiável"}</p></div><b>→</b></button>
-      <button className="metric" onClick={() => setView("gastos")}><span className="metric-icon green">R$</span><div><small>TOTAL INVESTIDO</small><strong>{formatBRL(totalSpent)}</strong><p>{state.services.length + state.fuel.length} registros contabilizados</p></div><b>→</b></button>
+      <button className="metric" onClick={() => setView("gastos")}><span className="metric-icon accent">R$</span><div><small>TOTAL INVESTIDO</small><strong>{formatBRL(totalSpent)}</strong><p>{state.services.length + state.fuel.length} registros contabilizados</p></div><b>→</b></button>
     </section>
     <section className="dashboard-grid">
       <div className="panel systems-panel"><div className="panel-title"><div><small>MAPA DE SISTEMAS</small><h3>Condição registrada</h3></div><button onClick={() => setView("sistemas")}>VER DETALHES →</button></div><div className="system-map">{systems.slice(0, 6).map((system) => { const count = openIssues.filter((i: any) => i.subsystem === system).length; return <button key={system} onClick={() => setView("sistemas")}><span className={count ? "warn" : "unknown"}>{count ? "!" : "?"}</span><b>{system}</b><small>{count ? `${count} pendência${count > 1 ? "s" : ""}` : "Sem inspeção"}</small></button>; })}</div></div>
@@ -322,7 +330,7 @@ function SystemsView({ state, setView }: any) { return <><PageHead eyebrow="DIAG
 
 function IssuesView({ issues, setModal }: any) { return <><PageHead eyebrow="OFICINA // TRIAGEM" title="O que tá pegando" text="Sintomas, avaliações e pepinos do carro — sem transformar palpite em diagnóstico." action="Nova pendência" onAction={() => setModal("issue")} />{issues.length ? <div className="table panel"><div className="table-row table-head"><span>PRIORIDADE</span><span>PENDÊNCIA</span><span>SISTEMA</span><span>STATUS</span><span>ESTIMATIVA</span></div>{issues.map((issue: any) => <div className="table-row" key={issue.id}><span><i className={`priority ${issue.priority.toLowerCase()}`}>{issue.priority}</i></span><span><b>{issue.title}</b><small>{issue.description}</small></span><span>{issue.subsystem}</span><span>{issue.status}</span><span>{formatBRL(issue.estimatedCost || 0)}</span></div>)}</div> : <EmptyCard title="Tá tudo zerado por enquanto" text="Pintou um barulho estranho ou chegou a avaliação do mecânico? Joga aqui." action="Registrar primeira pendência" onAction={() => setModal("issue")} />}</> }
 
-function ServicesView({ state, setModal }: any) { return <><PageHead eyebrow="DIÁRIO DE BORDO" title="Manutenções e serviços" text="Cada registro pode encerrar uma pendência e alimentar o histórico de gastos." action="Registrar serviço" onAction={() => setModal("service")} />{state.services.length ? <div className="timeline">{state.services.map((service: any) => <article className="timeline-item panel" key={service.id}><time>{dateBR(service.date)}<small>{service.mileage.toLocaleString("pt-BR")} km</small></time><div><span>{service.type}</span><h3>{service.description}</h3><p>{service.provider} • Peças {formatBRL(service.partsCost)} • Mão de obra {formatBRL(service.laborCost)}</p></div><strong>{formatBRL(service.total)}</strong></article>)}</div> : <EmptyCard title="O diário de manutenção está vazio" text="Registre o que foi feito, por quem, quando e quanto custou." action="Registrar serviço" onAction={() => setModal("service")} />}</> }
+function ServicesView({ state, setModal }: any) { return <><PageHead eyebrow="DIÁRIO DE BORDO" title="Manutenções e serviços" text="Cada registro pode encerrar uma pendência e alimentar o histórico de gastos." action="Registrar serviço" onAction={() => setModal("service")} />{state.services.length ? <div className="timeline">{state.services.map((service: any) => <article className="timeline-item panel" key={service.id}><time>{dateBR(service.date)}<small>{service.mileage ? `${service.mileage.toLocaleString("pt-BR")} km` : "Km não informada"}</small></time><div><span>{service.type}</span><h3>{service.description}</h3><p>{service.provider} • Peças {formatBRL(service.partsCost)} • Mão de obra {formatBRL(service.laborCost)}</p></div><strong>{formatBRL(service.total)}</strong></article>)}</div> : <EmptyCard title="O diário de manutenção está vazio" text="Registre o que foi feito, por quem, quando e quanto custou." action="Registrar serviço" onAction={() => setModal("service")} />}</> }
 
 function ComponentsView({ state, setModal }: any) { return <><PageHead eyebrow="CICLO DE VIDA" title="Componentes" text="Intervalos são estimativas configuráveis e precisam de uma fonte confiável." action="Novo componente" onAction={() => setModal("component")} />{state.components.length ? <div className="cards-grid">{state.components.map((component: any) => { const health = componentHealth(component, state.vehicle.currentMileage); return <article className="component-card panel" key={component.id}><div className="system-card-top"><span>{component.subsystem.slice(0,2).toUpperCase()}</span><i>{health.label}</i></div><h2>{component.name}</h2><p>{component.manufacturer} • {component.partNumber}</p><div className="life-bar"><i style={{ width: `${health.percent}%` }} /></div><dl><div><dt>Instalação</dt><dd>{dateBR(component.installedAt)}</dd></div><div><dt>Intervalo</dt><dd>{component.expectedLifeKm ? `${component.expectedLifeKm.toLocaleString("pt-BR")} km` : "Não informado"}</dd></div><div><dt>Fonte</dt><dd>{component.intervalSource}</dd></div></dl></article>; })}</div> : <EmptyCard title="Vida útil ainda desconhecida" text="Cadastre componentes somente com dados e intervalos que você possa confirmar." action="Cadastrar componente" onAction={() => setModal("component")} />}</> }
 

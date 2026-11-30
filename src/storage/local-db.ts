@@ -28,7 +28,7 @@ export type AppState = {
   settings: { reducedMotion: boolean; demoMode: boolean; lastBackupAt: string | null };
 };
 
-export const emptyState: AppState = {
+export const marco1State: AppState = {
   schemaVersion: 1,
   vehicle: {
     manufacturer: "Chevrolet",
@@ -124,10 +124,106 @@ export const emptyState: AppState = {
   settings: { reducedMotion: false, demoMode: false, lastBackupAt: null },
 };
 
+const marco2Date = "2026-11-30";
+const oilDate = "2026-11-28";
+
+const marco2Expenses = [
+  { id: "svc-marco2-oleo-filtro", date: oilDate, type: "Preventiva", description: "Troca de óleo ACDelco 20W-50 (4 L, R$ 150,02) e filtro ACDelco (R$ 27,00). Próxima troca aos 546.000 km ou em 28/05/2027, o que ocorrer primeiro.", total: 177.02, match: /oleo.*filtro|filtro.*oleo/ },
+  { id: "svc-marco2-sensor-painel", date: marco2Date, type: "Compra do Marco 2", description: "Sensor de temperatura do painel", total: 42.06, match: /sensor.*temperatura.*painel/ },
+  { id: "svc-marco2-cts", date: marco2Date, type: "Compra do Marco 2", description: "Sensor de temperatura da injeção (CTS)", total: 45.01, match: /cts|sensor.*temperatura.*injecao/ },
+  { id: "svc-marco2-respiro", date: marco2Date, type: "Compra do Marco 2", description: "Mangueira do respiro do motor", total: 35.91, match: /mangueira.*respiro/ },
+  { id: "svc-marco2-fusiveis", date: marco2Date, type: "Compra do Marco 2", description: "Fusíveis automotivos", total: 23.24, match: /fusiv|fusive/ },
+];
+
+const marco2IssueDetails: Record<string, string> = {
+  "diag-arrefecimento": "Marco 2: a ventoinha voltou a funcionar. A perda de água do arrefecimento continua pendente e tem prioridade crítica.",
+  "diag-engasgos": "Marco 2: houve melhora da marcha lenta seguida de novas falhas. Persistem engasgos, falta de resposta do acelerador e luz da injeção intermitente. Há suspeita de falha elétrica sob carga, ainda a confirmar.",
+  "diag-fumaca-oleo": "Marco 2: a mangueira do respiro foi substituída e houve melhora significativa da fumaça. Investigar a fumaça em alta velocidade.",
+  "diag-marcador-temperatura": "Marco 2: funcionamento do marcador de temperatura recuperado.",
+};
+
+const marco2Issues: AppState["issues"] = [
+  { id: "diag-correia-dentada", title: "Correia dentada sem histórico", subsystem: "Motor", priority: "Crítica", description: "Confirmar histórico ou programar a substituição preventiva.", status: "Aberta", detectedAt: marco2Date },
+  { id: "diag-instalar-filtro-combustivel", title: "Instalar filtro de combustível", subsystem: "Motor", priority: "Alta", description: "Filtro já comprado e contabilizado. Instalação pendente.", status: "Aberta", detectedAt: marco2Date },
+  { id: "diag-identificar-motor", title: "Identificar o motor instalado", subsystem: "Motor", priority: "Média", description: "Há suspeita de substituição do motor. Identificação a confirmar.", status: "Aberta", detectedAt: marco2Date },
+  { id: "diag-bujao-carter", title: "Bujão do cárter danificado", subsystem: "Motor", priority: "Média", description: "Revisar o bujão e a vedação na manutenção do cárter.", status: "Aberta", detectedAt: marco2Date },
+  { id: "diag-ar-quente", title: "Recuperar o ar quente", subsystem: "Interior", priority: "Média", description: "Diagnosticar o sistema de aquecimento da cabine.", status: "Aberta", detectedAt: marco2Date },
+];
+
+function normalizeText(text: string) {
+  return text.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
+}
+
+export function applyMarco2(state: AppState): AppState {
+  if (state.timeline?.some(({ id }) => id === "hist-marco-2")) return state;
+
+  const includesExpense = (amount: number, match: RegExp) => state.services.some(
+    (entry) => entry.date > "2026-07-23" && entry.date <= marco2Date && Math.round(entry.total * 100) === Math.round(amount * 100) && match.test(normalizeText(entry.description)),
+  );
+  const hasOil = includesExpense(150.02, /oleo/);
+  const hasFilter = includesExpense(27, /filtro.*oleo|filtro.*acdelco/);
+  const services: AppState["services"] = [];
+  for (const expense of marco2Expenses) {
+    if (state.services.some(({ id }) => id === expense.id) || includesExpense(expense.total, expense.match)) continue;
+    const isOilChange = expense.date === oilDate;
+    const total = isOilChange
+      ? ((hasOil ? 0 : 15002) + (hasFilter ? 0 : 2700)) / 100
+      : expense.total;
+    const description = isOilChange && (hasOil || hasFilter)
+      ? "Troca de óleo e filtro em 28/11/2026. Valor deste lançamento referente apenas aos itens ainda não contabilizados."
+      : expense.description;
+    services.push({
+      id: expense.id, date: expense.date, mileage: isOilChange ? 539000 : 0,
+      type: expense.type, provider: isOilChange ? "Não informado (produtos ACDelco)" : "Não informado",
+      description, partsCost: total, laborCost: 0, otherCost: 0, total, issueId: "",
+    });
+  }
+
+  const issues = state.issues.map((issue) => {
+    const detail = marco2IssueDetails[issue.id];
+    if (!detail || issue.description.includes(detail)) return issue;
+    const original = marco1State.issues.find(({ id }) => id === issue.id);
+    const status = issue.id === "diag-marcador-temperatura" && issue.status === original?.status
+      ? "Resolvida" : issue.status;
+    return { ...issue, status, description: `${issue.description} ${detail}` };
+  });
+
+  const updatedMileage = (state.vehicle.currentMileage ?? 0) < 539000
+    && (!state.vehicle.mileageUpdatedAt || state.vehicle.mileageUpdatedAt.slice(0, 10) < oilDate);
+
+  const oilComponent = {
+    id: "part-marco2-oleo-motor", name: "Óleo e filtro do motor", subsystem: "Motor",
+    manufacturer: "ACDelco", partNumber: "20W-50 (4 litros) e filtro ACDelco",
+    installedAt: oilDate, installedAtMileage: 539000, expectedLifeKm: 7000, expectedLifeMonths: 6,
+    intervalSource: "Plano do proprietário: 546.000 km ou 28/05/2027, o que ocorrer primeiro.", condition: "Instalada",
+  };
+  const hasOilComponent = state.components.some((item) => item.id === oilComponent.id
+    || (/oleo/.test(normalizeText(item.name)) && item.installedAt >= oilDate));
+
+  return {
+    ...state,
+    vehicle: updatedMileage ? { ...state.vehicle, currentMileage: 539000, mileageUpdatedAt: oilDate } : state.vehicle,
+    issues: [...issues, ...marco2Issues.filter((item) => !issues.some(
+      (existing) => existing.id === item.id || normalizeText(existing.title) === normalizeText(item.title),
+    ))],
+    services: [...services, ...state.services],
+    components: hasOilComponent ? state.components : [oilComponent, ...state.components],
+    library: [
+      { id: "lib-marco-2", category: "Marco", title: "Marco 2 — revisão de 30/11/2026", content: "Investimento da base consolidada: R$ 1.663,05. Marco 2: R$ 597,68, incluindo R$ 274,44 já lançados após o Marco 1 e R$ 323,24 em novas despesas. As datas individuais das quatro compras avulsas não foram informadas; foi usada a data da consolidação. Para a biblioteca técnica: manutenção preventiva, sensores, problemas recorrentes relatados em fóruns, limpeza do cofre, recuperação dos plásticos internos e planos estéticos." },
+      ...(state.library ?? []).filter(({ id }) => id !== "lib-marco-2"),
+    ],
+    timeline: [...(state.timeline ?? []),
+      { id: "hist-marco-2", date: marco2Date, title: "Marco 2 — manutenção e diagnóstico", description: "539.000 km. Óleo e filtro substituídos em 28/11/2026; próxima troca aos 546.000 km ou 28/05/2027. Ventoinha e marcador de temperatura recuperados; mangueira do respiro substituída. Fumaça melhorou e marcha lenta voltou a falhar. Veja as pendências para os diagnósticos em aberto." },
+    ],
+  };
+}
+
+export const emptyState: AppState = applyMarco2(marco1State);
+
 const DB_NAME = "central-kadett-94";
 const STORE = "state";
 function openDB(): Promise<IDBDatabase> { return new Promise((resolve, reject) => { const request = indexedDB.open(DB_NAME, 1); request.onupgradeneeded = () => request.result.createObjectStore(STORE); request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error); }); }
-export async function loadState(): Promise<AppState> { try { const db = await openDB(); return await new Promise((resolve) => { const request = db.transaction(STORE).objectStore(STORE).get("main"); request.onsuccess = () => resolve(request.result ?? emptyState); request.onerror = () => resolve(emptyState); }); } catch { return emptyState; } }
+export async function loadState(): Promise<AppState> { try { const db = await openDB(); return await new Promise((resolve) => { const request = db.transaction(STORE).objectStore(STORE).get("main"); request.onsuccess = () => resolve(request.result ? applyMarco2(request.result) : emptyState); request.onerror = () => resolve(emptyState); }); } catch { return emptyState; } }
 export async function saveState(state: AppState) { try { const db = await openDB(); const tx = db.transaction(STORE, "readwrite"); tx.objectStore(STORE).put(state, "main"); } catch { /* Interface remains usable if browser storage is unavailable. */ } }
 
 export async function loadUserState(userId: string): Promise<AppState | null> {

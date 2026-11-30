@@ -21,7 +21,7 @@ O app combina cache local com uma garagem privada no Firebase. Depois do login, 
 
 ## Base inicial do prontuário
 
-O estado inicial já vem alimentado com o Kadett GLS 1994: motor 1.8 EFI Família II, gasolina, cor branca, 528.574 km, rodas GM aro 14, filosofia da restauração, sintomas mecânicos, pendências, peças compradas e investimento aproximado de R$ 675,37.
+O prontuário base do Kadett GLS 1994 inclui o Marco 2, consolidado em 30/11/2026 com 539.000 km, R$ 597,68 no Marco 2 e R$ 1.663,05 acumulados. A troca de óleo e filtro foi registrada em 28/11/2026. A próxima vence aos 546.000 km ou em 28/05/2027, o que ocorrer primeiro.
 
 Essa base aparece no dashboard, checklist, compras/componentes, gastos, Biblioteca e História. Novos registros feitos pelo app continuam sendo persistidos no navegador e sincronizados na nuvem depois do login.
 
